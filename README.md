@@ -7,7 +7,7 @@ Zuzana Kukelova<sup>3</sup>
 <sup>2</sup> Czech Institute of Informatics, Robotics and Cybernetics, Czech Technical University in Prague<br>
 <sup>3</sup> Visual Recognition Group, Faculty of Electrical Engineering, Czech Technical University in Prague
 
-**[Project page](https://kocurvik.github.io/litecalib/)** | [Models](https://huggingface.co/LiteCalib) |
+**[Paper](https://arxiv.org/abs/2611.36291)** | **[Project page](https://kocurvik.github.io/litecalib/)** | [Models](https://huggingface.co/LiteCalib) |
 [CommonsPano dataset](https://huggingface.co/datasets/LiteCalib/CommonsPano)
 
 **Lightweight single-image camera calibration.** Given one image, LiteCalib estimates the camera's
@@ -313,4 +313,14 @@ relies on).
 
 ## Citation
 
-The paper is under review; a citation will be added here.
+```bibtex
+@misc{kocur2026litecalib,
+  title={LiteCalib: Fast, Model-Agnostic Single-View Camera Calibration},
+  author={Kocur, Viktor and Bujňák, Lukáš and Gajdošech, Lukáš and Sattler, Torsten and Kukelova, Zuzana},
+  year={2026},
+  eprint={2611.36291},
+  archivePrefix={arXiv},
+  primaryClass={cs.CV},
+  url={https://arxiv.org/abs/2611.36291}
+}
+```
