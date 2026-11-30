@@ -4,7 +4,43 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 
-	<!-- TODO: Meta Tags -->
+	<!-- Meta Tags -->
+	<meta name="description" content="LiteCalib: fast, model-agnostic single-image camera calibration from a sparse intermediate representation, trained with the new CommonsPano dataset.">
+	<meta name="keywords" content="camera calibration, single-view calibration, lens distortion, intrinsics, 3D vision, CommonsPano">
+	<meta name="author" content="Viktor Kocur, Lukáš Bujňák, Lukáš Gajdošech, Torsten Sattler, Zuzana Kukelova">
+	<meta name="robots" content="index, follow">
+	<meta name="theme-color" content="#9e2b2f">
+	<link rel="canonical" href="https://kocurvik.github.io/litecalib/">
+
+	<!-- Open Graph (link previews) -->
+	<meta property="og:type" content="article">
+	<meta property="og:site_name" content="LiteCalib">
+	<meta property="og:title" content="LiteCalib: Fast, Model-Agnostic Single-View Camera Calibration">
+	<meta property="og:description" content="Predicting a sparse intermediate representation instead of dense per-pixel fields makes single-image camera calibration significantly faster while staying accurate.">
+	<meta property="og:url" content="https://kocurvik.github.io/litecalib/">
+	<meta property="og:image" content="https://kocurvik.github.io/litecalib/static/images/poster.jpg">
+	<meta property="og:image:width" content="1280">
+	<meta property="og:image:height" content="720">
+	<meta property="og:image:alt" content="LiteCalib preview">
+
+	<!-- Twitter / X -->
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:title" content="LiteCalib: Fast, Model-Agnostic Single-View Camera Calibration">
+	<meta name="twitter:description" content="Predicting a sparse intermediate representation instead of dense per-pixel fields makes single-image camera calibration significantly faster while staying accurate.">
+	<meta name="twitter:image" content="https://kocurvik.github.io/litecalib/static/images/poster.jpg">
+	<meta name="twitter:image:alt" content="LiteCalib preview">
+
+	<!-- Citation (Google Scholar) -->
+	<meta name="citation_title" content="LiteCalib: Fast, Model-Agnostic Single-View Camera Calibration">
+	<meta name="citation_author" content="Kocur, Viktor">
+	<meta name="citation_author" content="Bujňák, Lukáš">
+	<meta name="citation_author" content="Gajdošech, Lukáš">
+	<meta name="citation_author" content="Sattler, Torsten">
+	<meta name="citation_author" content="Kukelova, Zuzana">
+	<meta name="citation_publication_date" content="2026">
+	<meta name="citation_pdf_url" content="https://arxiv.org/pdf/2611.36291">
+
+	<title>LiteCalib: Fast, Model-Agnostic Single-View Camera Calibration</title>
 
 	<!-- Favicon -->
 	<link rel="icon" type="image/png" href="static/images/fmfi.png">
@@ -59,11 +95,10 @@
 				</div>
 
 				<div class="publication-links">
-					<!-- TODO: arXiv link once the paper is public -->
 					<span class="link-block">
-						<a class="external-link button is-normal is-rounded is-dark" aria-disabled="true" title="Coming soon">
+						<a href="https://arxiv.org/abs/2611.36291" target="_blank" rel="noopener" class="external-link button is-normal is-rounded is-dark">
 							<span class="icon"><i class="ai ai-arxiv"></i></span>
-							<span>Paper (soon)</span>
+							<span>Paper</span>
 						</a>
 					</span>
 					<span class="link-block">
@@ -191,12 +226,14 @@ undistorted = calib.undistort("photo.jpg")</code></pre>
 					<span class="copy-text">Copy</span>
 				</button>
 			</div>
-			<!-- TODO: placeholder until the paper is out -->
-<pre id="bibtex-code"><code>@article{kocur2026litecalib,
+<pre id="bibtex-code"><code>@misc{kocur2026litecalib,
   title={LiteCalib: Fast, Model-Agnostic Single-View Camera Calibration},
-  author={Kocur, Viktor and Buj{\v{n}}{\'a}k, Luk{\'a}{\v{s}} and Gajdo{\v{s}}ech, Luk{\'a}{\v{s}} and Sattler, Torsten and Kukelova, Zuzana},
-  journal={arXiv preprint},
-  year={2026}
+  author={Kocur, Viktor and Bujňák, Lukáš and Gajdošech, Lukáš and Sattler, Torsten and Kukelova, Zuzana},
+  year={2026},
+  eprint={2611.36291},
+  archivePrefix={arXiv},
+  primaryClass={cs.CV},
+  url={https://arxiv.org/abs/2611.36291}
 }</code></pre>
 		</div>
 	</section>
