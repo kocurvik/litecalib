@@ -15,6 +15,8 @@
 [![PyPI](https://img.shields.io/pypi/v/litecalib)](https://pypi.org/project/litecalib/)
 [![Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Spaces-Demo-orange)](https://huggingface.co/spaces/hugging-apps/litecalib)
 [![Colab](https://img.shields.io/badge/Colab-Reconstruction%20notebook-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/kocurvik/litecalib/blob/main/notebooks/reconstruction.ipynb)
+
+https://github.com/user-attachments/assets/a7f70029-1416-4215-a751-a71a370d99dc
  
 *Calibrate any radially symmetric camera from a single image, using 25 predicted rays and no dense decoder at inference.*
  
