@@ -1,12 +1,13 @@
-# LiteCalib: Fast, Model-Agnostic Single-View Camera Calibration
-
-Viktor Kocur<sup>1</sup>, Lukáš Bujňák<sup>1</sup>, Lukáš Gajdošech<sup>1</sup>, Torsten Sattler<sup>2</sup>,
-Zuzana Kukelova<sup>3</sup>
-
-<sup>1</sup> Faculty of Mathematics, Physics and Informatics, Comenius University in Bratislava<br>
-<sup>2</sup> Czech Institute of Informatics, Robotics and Cybernetics, Czech Technical University in Prague<br>
-<sup>3</sup> Visual Recognition Group, Faculty of Electrical Engineering, Czech Technical University in Prague
-
+<div align="center">
+# LiteCalib
+### Fast, Model-Agnostic Single-View Camera Calibration
+ 
+**Viktor Kocur**<sup>1</sup> · **Lukáš Bujňák**<sup>1</sup> · **Lukáš Gajdošech**<sup>1</sup> · **Torsten Sattler**<sup>2</sup> · **Zuzana Kukelova**<sup>3</sup>
+ 
+<sup>1</sup>Comenius University in Bratislava &nbsp;&nbsp;
+<sup>2</sup>CIIRC, Czech Technical University in Prague &nbsp;&nbsp;
+<sup>3</sup>VRG, FEE, Czech Technical University in Prague
+ 
 [![arXiv](https://img.shields.io/badge/arXiv-2611.36291-b31b1b.svg)](https://arxiv.org/abs/2611.36291)
 [![Project page](https://img.shields.io/badge/Project-Page-blue)](https://kocurvik.github.io/litecalib/)
 [![Models](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Models-yellow)](https://huggingface.co/LiteCalib)
@@ -14,6 +15,10 @@ Zuzana Kukelova<sup>3</sup>
 [![PyPI](https://img.shields.io/pypi/v/litecalib)](https://pypi.org/project/litecalib/)
 [![Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Spaces-Demo-orange)](https://huggingface.co/spaces/hugging-apps/litecalib)
 [![Colab](https://img.shields.io/badge/Colab-Reconstruction%20notebook-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/kocurvik/litecalib/blob/main/notebooks/reconstruction.ipynb)
+ 
+*Calibrate any radially symmetric camera from a single image, using 25 predicted rays and no dense decoder at inference.*
+ 
+</div>
 
 **Lightweight single-image camera calibration.** Given one image, LiteCalib estimates the camera's
 intrinsics (focal length and lens distortion) for any radially symmetric camera model: pinhole,
