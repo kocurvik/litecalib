@@ -189,7 +189,7 @@ class Calibration:
         return [colmap.colmap_params(self.cam_id, p, self.square_pixels, model) for p in self.intrinsics.numpy()]
 
     def to_colmap(self, model: str | None = None, camera_id: int = 1, prior_focal_length: bool = True):
-        """The camera as a `pycolmap.Camera` (``pip install litecalib[colmap]``), for a calibration of one camera
+        """The camera as a `pycolmap.Camera` (``pip install "litecalib[colmap]"``), for a calibration of one camera
         (a shared fit, a single image, or ``calib[i]``); several cameras: `to_colmap_cameras`.
 
         The conversion is exact, with no pixel shift (COLMAP's origin is AnyCalib's). By default the simplest

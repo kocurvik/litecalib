@@ -7,7 +7,7 @@ from litecalib import Calibration
 from litecalib.colmap import colmap_params, write_cameras_txt
 
 
-def make(cam_id="radial:1", rows=((500.0, 510.0, 330.0, 235.0, -0.1), (600.0, 610.0, 320.0, 240.0, 0.05)), **kw):
+def make(cam_id="radial:1", rows=((500.0, 500.5, 330.0, 235.0, -0.1), (600.0, 600.5, 320.0, 240.0, 0.05)), **kw):
     return Calibration(cam_id, torch.tensor(rows, dtype=torch.float64), (480, 640), len(rows), **kw)
 
 
@@ -94,4 +94,26 @@ def test_cameras_txt(tmp_path):
     write_cameras_txt(tmp_path / "cameras.txt", rows)
     lines = [ln for ln in (tmp_path / "cameras.txt").read_text().splitlines() if not ln.startswith("#")]
     assert lines[0].split()[:4] == ["1", "SIMPLE_RADIAL", "640", "480"]
-    assert [float(v) for v in lines[1].split()[4:]] == [605.0, 320.0, 240.0, 0.05]
+    assert [float(v) for v in lines[1].split()[4:]] == [600.25, 320.0, 240.0, 0.05]
+
+
+@pytest.mark.parametrize("cam_id, p, square", [
+    ("eucm", [500.0, 500.0, 330.0, 235.0, 0.5, 1.0], False),  # no COLMAP export (was a KeyError)
+    ("fov", [500.0, 500.0, 330.0, 235.0, 0.5], False),
+    ("ucm", [500.0, 500.0, 330.0, 235.0, -0.05], False),  # EUCM's alpha would be negative
+    ("radial:1", [500.0, 560.0, 330.0, 235.0, -0.1], True),  # one focal length for 500 and 560
+])
+def test_rejected(cam_id, p, square):
+    with pytest.raises(ValueError):
+        colmap_params(cam_id, p, square)
+
+
+def test_cli_rejects_before_calibrating(tmp_path, capsys):
+    from litecalib.cli import main
+
+    # fails on the camera model before the image (which does not exist) is read or the network is loaded
+    with pytest.raises(SystemExit) as e:
+        main([str(tmp_path / "missing.jpg"), "--cam", "division:2", "--colmap", str(tmp_path / "cameras.txt")])
+    assert e.value.code == 2
+    assert "division:2" in capsys.readouterr().err
+    assert not (tmp_path / "cameras.txt").exists()

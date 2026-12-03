@@ -53,7 +53,7 @@ This installs the inference package: the networks, the compiled calibrator and t
 PyTorch and Numba. The weights are downloaded from the Hugging Face hub (one repository per model, under
 [LiteCalib](https://huggingface.co/LiteCalib)) on first use.
 
-`pip install litecalib[colmap]` adds [pycolmap](https://github.com/colmap/colmap) (>= 4.1) for `to_colmap()`.
+`pip install "litecalib[colmap]"` adds [pycolmap](https://github.com/colmap/colmap) (>= 4.1) for `to_colmap()`.
 
 ## Usage
 
@@ -149,7 +149,7 @@ original images, with the origin at the top-left corner of the top-left pixel (A
 | `undistort(images, scale=1.0, size=None)` | `(B, 3, h, w)` tensor | the images resampled to the pinhole camera `undistorted_K(scale, size)` (black where the camera sees nothing); one camera is applied to every image given, B cameras need B images |
 | `undistorted_K(scale=1.0, size=None)` | `(B, 3, 3)` tensor | the intrinsics of those pinhole images: the focal lengths times `scale` (`< 1` zooms out, keeping more of a wide field of view), the principal point kept, or at the center of an output of `size` (h, w) |
 | `to_opencv()` | `(K, dist)` numpy | `pinhole` / `radial:K`: `dist = (k1, k2, 0, 0, k3)` for `cv2.undistort`; `kb:4`: the four coefficients of `cv2.fisheye`; the principal point is shifted by -0.5 to OpenCV's pixel-center origin |
-| `to_colmap(model=None, camera_id=1, prior_focal_length=True)` | `pycolmap.Camera` | the camera of a one-camera calibration (a shared fit, one image, or `calib[i]`) as COLMAP's camera model (table below), exactly and with no pixel shift (COLMAP's origin is AnyCalib's); `model` names another COLMAP model that represents the fit exactly, e.g. `"OPENCV"` for `radial:1`; `prior_focal_length` sets COLMAP's `has_prior_focal_length` (below); needs `pip install litecalib[colmap]` |
+| `to_colmap(model=None, camera_id=1, prior_focal_length=True)` | `pycolmap.Camera` | the camera of a one-camera calibration (a shared fit, one image, or `calib[i]`) as COLMAP's camera model (table below), exactly and with no pixel shift (COLMAP's origin is AnyCalib's); `model` names another COLMAP model that represents the fit exactly, e.g. `"OPENCV"` for `radial:1`; `prior_focal_length` sets COLMAP's `has_prior_focal_length` (below); needs `pip install "litecalib[colmap]"` |
 | `to_colmap_cameras(model=None, start_id=1, prior_focal_length=True)` | list of `pycolmap.Camera` | `to_colmap` for each of the B cameras, with ids `start_id, start_id + 1, ...` |
 | `colmap_params(model=None)` | list of `(model, params)` | the COLMAP model name and parameters of each camera, without pycolmap |
 | `calib[i]`, `for c in calib` | `Calibration` | the camera of image `i` (negative `i` counts from the end) |

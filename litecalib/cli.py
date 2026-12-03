@@ -24,6 +24,17 @@ def main(argv: list[str] | None = None) -> None:
                          "each JSON line gets its colmap_camera_id")
     args = ap.parse_args(argv)
 
+    if args.colmap is not None:
+        # fail before running the network: whether a COLMAP model exists depends only on the camera model
+        # (each family has a two-focal one, so square pixels never decide it)
+        from litecalib.colmap import colmap_params
+        from litecalib.geometry import parse_cam_id
+
+        try:
+            colmap_params(args.cam, [1.0, 1.0, 0.0, 0.0] + [0.0] * parse_cam_id(args.cam)[1])
+        except ValueError as e:
+            ap.error(f"--colmap: {e}")
+
     import litecalib
 
     model = litecalib.load(args.model, args.device)

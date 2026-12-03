@@ -1,5 +1,5 @@
 """Fitted cameras as COLMAP cameras: the exact COLMAP model for each `cam_id`, its parameters, `pycolmap.Camera`
-objects (pycolmap is imported only there: ``pip install litecalib[colmap]``) and COLMAP's ``cameras.txt``.
+objects (pycolmap is imported only there: ``pip install "litecalib[colmap]"``) and COLMAP's ``cameras.txt``.
 
 COLMAP and AnyCalib share the pixel convention (the top-left pixel's center is at (0.5, 0.5)), so the parameters
 carry over without a shift. Every conversion is exact; a model that cannot represent a fit raises `ValueError`.
@@ -36,6 +36,9 @@ PREFERENCE = {
     "division": ("SIMPLE_DIVISION", "DIVISION"),
     "ucm": ("EUCM",),
 }
+# The largest relative fx / fy difference a square_pixels camera may have: mapping a one-focal fit back to the
+# original image changes it by about 1 / crop size (well under 1%).
+MAX_FOCAL_MISMATCH = 1e-2
 # pycolmap releases that added a model (the others are in every pycolmap 3.x / 4.x).
 MIN_PYCOLMAP = {"SIMPLE_DIVISION": "4.0", "DIVISION": "4.0", "EUCM": "4.1"}
 
@@ -69,6 +72,8 @@ def colmap_params(cam_id: str, intrinsics, square_pixels: bool = False,
     name, _ = geometry.parse_cam_id(cam_id)
     if cam_id.startswith("simple_"):
         raise ValueError(f"{cam_id!r}: use the two-focal model with square_pixels")
+    if name not in PREFERENCE:
+        raise ValueError(f"{cam_id!r} has no COLMAP export (supported: {', '.join(PREFERENCE)})")
     p = [float(v) for v in np.asarray(intrinsics, dtype=np.float64).reshape(-1)]
     k = p[4:]
     nk = len(k)
@@ -86,9 +91,13 @@ def colmap_params(cam_id: str, intrinsics, square_pixels: bool = False,
     if why is not None:
         raise ValueError(f"{cam_id!r} cannot be written exactly as COLMAP's {model}: {why}")
     fx, fy, cx, cy = p[:4]
+    if square_pixels and abs(fx - fy) > MAX_FOCAL_MISMATCH * 0.5 * (fx + fy):
+        raise ValueError(f"square_pixels with fx = {fx:g} and fy = {fy:g}: one focal length cannot represent them")
     if name == "ucm":
         # UCM projects f X / (xi |X| + Z); dividing by 1 + xi gives EUCM's X / (alpha |X| + (1 - alpha) Z), beta = 1
         xi = k[0]
+        if xi < 0:
+            raise ValueError(f"ucm with xi = {xi:g} < 0 has no EUCM equivalent (EUCM needs 0 <= alpha <= 1)")
         return model, [fx / (1 + xi), fy / (1 + xi), cx, cy, xi / (1 + xi), 1.0]
     n_focal, _, extra = MODELS[model]
     focal = [0.5 * (fx + fy)] if n_focal == 1 else [fx, fy]
@@ -102,7 +111,7 @@ def pycolmap_camera(cam_id: str, intrinsics, image_size: tuple[int, int], square
     try:
         import pycolmap
     except ImportError as e:
-        raise ImportError("COLMAP export needs pycolmap: pip install litecalib[colmap]") from e
+        raise ImportError('COLMAP export needs pycolmap: pip install "litecalib[colmap]"') from e
     model, params = colmap_params(cam_id, intrinsics, square_pixels, model)
     if not hasattr(pycolmap.CameraModelId, model):
         raise ImportError(f"COLMAP's {model} needs pycolmap >= {MIN_PYCOLMAP.get(model, '4.1')}, "
