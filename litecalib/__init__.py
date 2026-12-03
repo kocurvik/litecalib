@@ -5,7 +5,7 @@ from pathlib import Path
 from litecalib.hub import MODELS
 from litecalib.predictor import Calibration, Calibrator
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["Calibration", "Calibrator", "MODELS", "load", "__version__"]
 
 
