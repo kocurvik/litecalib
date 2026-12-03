@@ -1,7 +1,8 @@
 """Calibration from images: preprocessing, the network, AnyCalib's calibrator on the predicted rays, and the
-resulting `Calibration` (K, distortion, undistortion, OpenCV export)."""
+resulting `Calibration` (K, distortion, undistortion, OpenCV and COLMAP export)."""
 
 import json
+import operator
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,7 @@ import torch.nn.functional as F
 from PIL import Image
 from torch import Tensor
 
-from litecalib import geometry
+from litecalib import colmap, geometry
 from litecalib.anycalib.cameras import CameraFactory
 from litecalib.model import RadialProfileNet, build_anycalib
 
@@ -99,27 +100,40 @@ class Calibration:
         image_size: ``(h, w)`` of the calibrated images.
         num_images: how many images the parameters were fitted to (B, or the joint fit's image count).
         shared: whether one camera was fitted jointly to all images.
+        square_pixels: whether the fit had one focal length (``fx`` and ``fy`` then differ only by the fraction
+            of a pixel that mapping the fit back to the original image adds).
     """
 
     def __init__(self, cam_id: str, intrinsics: Tensor, image_size: tuple[int, int], num_images: int,
-                 shared: bool = False):
+                 shared: bool = False, square_pixels: bool = False):
         self.cam_id = cam_id
         self.intrinsics = intrinsics
         self.image_size = tuple(image_size)
         self.num_images = num_images
         self.shared = shared
+        self.square_pixels = square_pixels
         self.camera = CameraFactory.create_from_id(cam_id)
 
     def __len__(self) -> int:
         return len(self.intrinsics)
 
     def __getitem__(self, i: int) -> "Calibration":
-        """The calibration of image `i` (a batch of one)."""
-        return Calibration(self.cam_id, self.intrinsics[i : i + 1], self.image_size, 1, self.shared)
+        """The calibration of image `i` (a batch of one); negative `i` counts from the end."""
+        i, n = operator.index(i), len(self)
+        if not -n <= i < n:
+            raise IndexError(f"camera {i} of a calibration with {n} cameras")
+        i %= n
+        return Calibration(self.cam_id, self.intrinsics[i : i + 1], self.image_size, 1, self.shared,
+                           self.square_pixels)
+
+    def __iter__(self):
+        """The calibrations of the images, one camera each."""
+        return (self[i] for i in range(len(self)))
 
     def __repr__(self) -> str:
         return (f"Calibration(cam_id={self.cam_id!r}, image_size={self.image_size}, cameras={len(self)}, "
-                f"shared={self.shared}, intrinsics={self.intrinsics.numpy().round(4).tolist()})")
+                f"shared={self.shared}, square_pixels={self.square_pixels}, "
+                f"intrinsics={self.intrinsics.numpy().round(4).tolist()})")
 
     @property
     def K(self) -> Tensor:
@@ -169,6 +183,38 @@ class Calibration:
             raise ValueError(f"{self.cam_id!r} has no OpenCV equivalent (use pinhole, radial:1-3 or kb:4)")
         return K, dist
 
+    def colmap_params(self, model: str | None = None) -> list[tuple[str, list[float]]]:
+        """``(model, params)`` of COLMAP's camera model for each camera, as `to_colmap_cameras` uses them; needs
+        no pycolmap (e.g. to write ``cameras.txt``)."""
+        return [colmap.colmap_params(self.cam_id, p, self.square_pixels, model) for p in self.intrinsics.numpy()]
+
+    def to_colmap(self, model: str | None = None, camera_id: int = 1, prior_focal_length: bool = True):
+        """The camera as a `pycolmap.Camera` (``pip install litecalib[colmap]``), for a calibration of one camera
+        (a shared fit, a single image, or ``calib[i]``); several cameras: `to_colmap_cameras`.
+
+        The conversion is exact, with no pixel shift (COLMAP's origin is AnyCalib's). By default the simplest
+        COLMAP model that represents the fit: with `square_pixels` one focal length (``SIMPLE_PINHOLE``,
+        ``SIMPLE_RADIAL``, ``RADIAL``, ``SIMPLE_RADIAL_FISHEYE``, ``RADIAL_FISHEYE``, ``SIMPLE_DIVISION``, with
+        ``f`` the mean of ``fx`` and ``fy``), else two (``PINHOLE``, ``OPENCV``, ``OPENCV_FISHEYE``, ``DIVISION``);
+        ``radial:3`` gives ``FULL_OPENCV``, ``kb:3`` / ``kb:4`` ``OPENCV_FISHEYE``, ``ucm`` ``EUCM`` (with
+        ``beta = 1``). `model` names another COLMAP model that represents the fit exactly, e.g. ``"OPENCV"`` for
+        ``radial:1``; ``division:2`` has no equivalent. ``DIVISION`` needs pycolmap >= 4.0, ``EUCM`` >= 4.1.
+        COLMAP unprojects only rays less than 90 degrees off the optical axis.
+
+        `prior_focal_length` sets the camera's ``has_prior_focal_length``, as COLMAP does for intrinsics given by
+        hand. Then COLMAP verifies matches between two such cameras with these intrinsics (an essential matrix)
+        and registers images with this focal length, which bundle adjustment still refines. With ``False`` the
+        intrinsics are only an initial value; pairs of fisheye cameras (``kb``) without the prior are rejected as
+        degenerate, so keep it for them. COLMAP's ``cameras.txt`` does not store the flag, its database does."""
+        if len(self) != 1:
+            raise ValueError(f"{len(self)} cameras: use to_colmap_cameras(), or calib[i].to_colmap()")
+        return colmap.pycolmap_camera(self.cam_id, self.intrinsics[0].numpy(), self.image_size, self.square_pixels,
+                                      model, camera_id, prior_focal_length)
+
+    def to_colmap_cameras(self, model: str | None = None, start_id: int = 1, prior_focal_length: bool = True) -> list:
+        """`to_colmap` for each camera: a list of `pycolmap.Camera`, with ids ``start_id, start_id + 1, ...``."""
+        return [c.to_colmap(model, start_id + i, prior_focal_length) for i, c in enumerate(self)]
+
     def undistorted_K(self, scale: float = 1.0, size: tuple[int, int] | None = None) -> Tensor:
         """(B, 3, 3) calibration matrices of the pinhole images `undistort` makes with the same `scale` and `size`:
         the focal lengths times `scale`; the principal point kept, or at the center of an output of `size` (h, w)."""
@@ -214,14 +260,15 @@ class Calibration:
     def to_dict(self) -> dict:
         """Plain Python values, e.g. for JSON."""
         return {"cam_id": self.cam_id, "image_size": list(self.image_size), "num_images": self.num_images,
-                "shared": self.shared, "intrinsics": self.intrinsics.tolist(), "K": self.K.tolist(),
+                "shared": self.shared, "square_pixels": self.square_pixels,
+                "intrinsics": self.intrinsics.tolist(), "K": self.K.tolist(),
                 "distortion": self.distortion.tolist(), "distortion_names": self.distortion_names}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Calibration":
         """The inverse of `to_dict`."""
         return cls(d["cam_id"], torch.tensor(d["intrinsics"], dtype=torch.float64), tuple(d["image_size"]),
-                   d.get("num_images", len(d["intrinsics"])), d.get("shared", False))
+                   d.get("num_images", len(d["intrinsics"])), d.get("shared", False), d.get("square_pixels", False))
 
 
 def load_checkpoint(path: str | Path) -> tuple[dict, dict]:
@@ -379,7 +426,7 @@ class Calibrator:
         p[:, 1] /= sy
         p[:, 2] = (p[:, 2] - tx) / sx
         p[:, 3] = (p[:, 3] - ty) / sy
-        return Calibration(cam_id, torch.from_numpy(p), (pred["h"], pred["w"]), n_images, shared)
+        return Calibration(cam_id, torch.from_numpy(p), (pred["h"], pred["w"]), n_images, shared, square_pixels)
 
     def calibrate(self, images, cam_id: str = "pinhole", shared: bool = False, fixed_center: bool | None = None,
                   square_pixels: bool | None = None, iters: int = 2, fit_device: str = "cpu",

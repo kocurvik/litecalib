@@ -53,6 +53,8 @@ This installs the inference package: the networks, the compiled calibrator and t
 PyTorch and Numba. The weights are downloaded from the Hugging Face hub (one repository per model, under
 [LiteCalib](https://huggingface.co/LiteCalib)) on first use.
 
+`pip install litecalib[colmap]` adds [pycolmap](https://github.com/colmap/colmap) (>= 4.1) for `to_colmap()`.
+
 ## Usage
 
 ```python
@@ -69,6 +71,7 @@ undistorted = calib.undistort("photo.jpg")      # (1, 3, H, W) in [0, 1], a pinh
 calib = model.calibrate(["a.jpg", "b.jpg", "c.jpg"], cam_id="kb:4", shared=True)
 undistorted = calib.undistort(["a.jpg", "b.jpg", "c.jpg"])   # the same camera applied to each
 K, dist = calib.to_opencv()                                   # for cv2.fisheye
+camera = calib.to_colmap()                                    # a pycolmap.Camera, here OPENCV_FISHEYE
 ```
 
 [`notebooks/reconstruction.ipynb`](notebooks/reconstruction.ipynb)
@@ -81,7 +84,11 @@ From the command line, printing each calibration as JSON:
 ```bash
 litecalib photo1.jpg photo2.jpg --cam kb:4 --model litecalib_vits --undistort_dir undistorted/
 litecalib frames/*.jpg --cam radial:2 --shared        # one camera for all frames
+litecalib photo1.jpg photo2.jpg --cam radial:1 --colmap sparse/cameras.txt   # also COLMAP's cameras.txt
 ```
+
+With `--colmap`, each printed calibration gets its `colmap_camera_id` in the file (one camera per image, or one
+with `--shared`). Writing the file needs no pycolmap.
 
 ## API
 
@@ -136,13 +143,43 @@ original images, with the origin at the top-left corner of the top-left pixel (A
 | `distortion` | `(B, nk)` tensor | distortion coefficients, named by `distortion_names` (e.g. `["k1", "k2"]`) |
 | `image_size` | `(h, w)` | size of the calibrated images |
 | `num_images`, `shared` | `int`, `bool` | how many images were calibrated, and whether jointly |
+| `square_pixels` | `bool` | whether the fit had one focal length |
 | `camera` | AnyCalib camera | the model itself: `camera.project(intrinsics, points)`, `camera.unproject(intrinsics, pixels)` |
 | `fov()` | `{"vfov", "hfov"}` | fields of view in degrees, `(B,)` each |
 | `undistort(images, scale=1.0, size=None)` | `(B, 3, h, w)` tensor | the images resampled to the pinhole camera `undistorted_K(scale, size)` (black where the camera sees nothing); one camera is applied to every image given, B cameras need B images |
 | `undistorted_K(scale=1.0, size=None)` | `(B, 3, 3)` tensor | the intrinsics of those pinhole images: the focal lengths times `scale` (`< 1` zooms out, keeping more of a wide field of view), the principal point kept, or at the center of an output of `size` (h, w) |
 | `to_opencv()` | `(K, dist)` numpy | `pinhole` / `radial:K`: `dist = (k1, k2, 0, 0, k3)` for `cv2.undistort`; `kb:4`: the four coefficients of `cv2.fisheye`; the principal point is shifted by -0.5 to OpenCV's pixel-center origin |
-| `calib[i]` | `Calibration` | the camera of image `i` |
+| `to_colmap(model=None, camera_id=1, prior_focal_length=True)` | `pycolmap.Camera` | the camera of a one-camera calibration (a shared fit, one image, or `calib[i]`) as COLMAP's camera model (table below), exactly and with no pixel shift (COLMAP's origin is AnyCalib's); `model` names another COLMAP model that represents the fit exactly, e.g. `"OPENCV"` for `radial:1`; `prior_focal_length` sets COLMAP's `has_prior_focal_length` (below); needs `pip install litecalib[colmap]` |
+| `to_colmap_cameras(model=None, start_id=1, prior_focal_length=True)` | list of `pycolmap.Camera` | `to_colmap` for each of the B cameras, with ids `start_id, start_id + 1, ...` |
+| `colmap_params(model=None)` | list of `(model, params)` | the COLMAP model name and parameters of each camera, without pycolmap |
+| `calib[i]`, `for c in calib` | `Calibration` | the camera of image `i` (negative `i` counts from the end) |
 | `to_dict()`, `Calibration.from_dict(d)` | | plain values, e.g. to save as JSON and load later |
+
+COLMAP camera models of `to_colmap()`: with `square_pixels` (the LiteCalib default) the one-focal model, with
+`f` the mean of `fx` and `fy`; otherwise the two-focal one.
+
+| `cam_id` | `square_pixels` | two focal lengths |
+|---|---|---|
+| `pinhole` | `SIMPLE_PINHOLE` | `PINHOLE` |
+| `radial:1` | `SIMPLE_RADIAL` | `OPENCV` (`k2 = p1 = p2 = 0`) |
+| `radial:2` | `RADIAL` | `OPENCV` (`p1 = p2 = 0`) |
+| `radial:3` | `FULL_OPENCV` | `FULL_OPENCV` |
+| `kb:1` | `SIMPLE_RADIAL_FISHEYE` | `OPENCV_FISHEYE` |
+| `kb:2` | `RADIAL_FISHEYE` | `OPENCV_FISHEYE` |
+| `kb:3`, `kb:4` | `OPENCV_FISHEYE` | `OPENCV_FISHEYE` |
+| `division:1` | `SIMPLE_DIVISION` | `DIVISION` |
+| `ucm` | `EUCM` | `EUCM` |
+
+`ucm` becomes `EUCM` with `beta = 1`, `alpha = xi / (1 + xi)` and the focal lengths divided by `1 + xi`.
+`division:2` has no COLMAP equivalent. COLMAP unprojects only rays less than 90 degrees off the optical axis, so
+with a field of view over 180 degrees it rejects the outermost pixels.
+
+`prior_focal_length=True` (the default) sets the camera's `has_prior_focal_length`, as COLMAP does for intrinsics
+given by hand (`--ImageReader.camera_params`). COLMAP then verifies matches between two such cameras with these
+intrinsics (an essential matrix) and registers images with this focal length; bundle adjustment still refines it.
+With `False` the intrinsics are only an initial value, and COLMAP rejects pairs of fisheye cameras (`kb`) as
+degenerate, so keep it for them. `cameras.txt` does not store the flag (COLMAP reads it as `False`); a COLMAP
+database does.
 
 ### Lower level
 
@@ -164,7 +201,9 @@ evaluation.
 
 ```
 litecalib/        the pip package: model.py (network), predictor.py (calibration API), calibrator_{cpu,cuda}.py
-                  (AnyCalib's calibrator in Numba), geometry.py, fit.py, anycalib/ (vendored from AnyCalib)
+                  (AnyCalib's calibrator in Numba), geometry.py, fit.py, colmap.py (COLMAP export),
+                  anycalib/ (vendored from AnyCalib)
+tests/            the package's tests: pip install -e ".[test]" && pytest
 train/            train.py (LiteCalib and the ablations), train_anycalib.py (AnyCalib's network), losses
 eval/             evaluate.py (benchmarks, efficiency), sparse.py (AnyCalib's calibrator on sparse pixels),
                   edit_intrinsics.py (edited images), metrics.py, download_benchmarks.py

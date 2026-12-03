@@ -19,6 +19,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--device", default=None, help="network device (default: cuda if available)")
     ap.add_argument("--undistort_dir", type=Path, default=None,
                     help="also write each image undistorted to a pinhole camera here")
+    ap.add_argument("--colmap", type=Path, default=None, metavar="CAMERAS_TXT",
+                    help="also write the cameras as COLMAP's cameras.txt (one per image, or one with --shared); "
+                         "each JSON line gets its colmap_camera_id")
     args = ap.parse_args(argv)
 
     import litecalib
@@ -31,8 +34,15 @@ def main(argv: list[str] | None = None) -> None:
     else:
         groups = [([p], model.calibrate(p, args.cam, fixed_center=fixed, square_pixels=fixed))
                   for p in args.images]
+    cameras = []
     for paths, calib in groups:
-        print(json.dumps({"images": [str(p) for p in paths], **calib.to_dict()}))
+        record = {"images": [str(p) for p in paths], **calib.to_dict()}
+        if args.colmap is not None:
+            (model_name, params), = calib.colmap_params()
+            record["colmap_camera_id"] = len(cameras) + 1
+            h, w = calib.image_size
+            cameras.append((len(cameras) + 1, model_name, w, h, params))
+        print(json.dumps(record))
         if args.undistort_dir is not None:
             from PIL import Image
 
@@ -41,6 +51,11 @@ def main(argv: list[str] | None = None) -> None:
                 im = calib.undistort(path)[0]
                 arr = (im.clamp(0, 1).permute(1, 2, 0).numpy() * 255).round().astype("uint8")
                 Image.fromarray(arr).save(args.undistort_dir / f"{path.stem}_undistorted.png")
+    if args.colmap is not None:
+        from litecalib.colmap import write_cameras_txt
+
+        args.colmap.parent.mkdir(parents=True, exist_ok=True)
+        write_cameras_txt(args.colmap, cameras)
 
 
 if __name__ == "__main__":

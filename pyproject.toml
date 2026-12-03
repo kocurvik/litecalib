@@ -28,6 +28,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+colmap = ["pycolmap>=4.1"]
+test = ["pytest", "pycolmap>=4.1"]
 train = [
     "torchvision",
     "h5py",
@@ -56,6 +58,9 @@ version = {attr = "litecalib.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["litecalib*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.setuptools.package-data]
 "litecalib.anycalib" = ["LICENSE", "README"]
