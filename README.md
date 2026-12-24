@@ -92,13 +92,14 @@ with `--shared`). Writing the file needs no pycolmap.
 
 ## API
 
-### `litecalib.load(name="litecalib_vitl", device=None) -> Calibrator`
+### `litecalib.load(name="litecalib_vitl", device=None, dtype=None) -> Calibrator`
 
 Loads a released model by name (`litecalib_vitl`, `litecalib_vitb`, `litecalib_vits`, `anycalib_litecalib_data_vitl`)
 or by Hugging Face repository id (`LiteCalib/litecalib-vitl`), downloaded from the hub and cached, or a local
 checkpoint: a released model's folder (`model.safetensors` + `config.json`), its `.safetensors` file, or a
 training `.pt`.
-`device` is where the network runs (default: CUDA if available).
+`device` is where the network runs (default: CUDA if available) and `dtype` its precision (autocast). The default
+is `torch.float16` on CUDA and `torch.float32` on other devices. Pass `dtype=torch.float32` for full precision.
 
 ### `Calibrator.calibrate(images, cam_id="pinhole", shared=False, ...) -> Calibration`
 
@@ -106,7 +107,7 @@ Predicts the rays and fits the camera model in one call.
 
 | argument | default | meaning |
 |---|---|---|
-| `images` | | a path, a PIL image (any mode; converted to RGB), an `(H, W, 3)` uint8 RGB array, a `(3, H, W)` or `(B, 3, H, W)` tensor in `[0, 1]`, or a list of these; all images of one call must have the same size |
+| `images` | | a path, a PIL image (any mode; converted to RGB), an `(H, W, 3)` uint8 RGB array, a `(3, H, W)` or `(B, 3, H, W)` tensor (uint8, or float in `[0, 1]`), or a list of these; all images of one call must have the same size |
 | `cam_id` | `"pinhole"` | the camera model to fit (table below) |
 | `shared` | `False` | `False`: one camera per image. `True`: one camera fitted jointly to the rays of all images (images taken with one camera at one zoom) |
 | `fixed_center` | `True` for LiteCalib, `False` for AnyCalib models | hold the principal point at the image center; `False` estimates it (for cropped images) |
@@ -180,6 +181,17 @@ intrinsics (an essential matrix) and registers images with this focal length; bu
 With `False` the intrinsics are only an initial value, and COLMAP rejects pairs of fisheye cameras (`kb`) as
 degenerate, so keep it for them. `cameras.txt` does not store the flag (COLMAP reads it as `False`); a COLMAP
 database does.
+
+### Speed
+
+The runtimes we report are the network's fp16 forward for one image on an A100 plus the camera fit. They do not
+include reading the image, which can take longer than both: a JPEG of several megapixels takes tens of
+milliseconds to decode on the CPU. When timing LiteCalib:
+
+- leave out the first calls: Numba compiles the fit (a few seconds, cached afterwards) and CUDA initializes;
+- pass decoded images (uint8 arrays or tensors, which may already be on the GPU) to leave out the decoding;
+- images are resized to about 100k pixels for the network, so photos can be stored or decoded smaller. The
+  intrinsics are in pixels of the image that is passed.
 
 ### Lower level
 

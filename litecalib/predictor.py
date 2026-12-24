@@ -3,6 +3,7 @@ resulting `Calibration` (K, distortion, undistortion, OpenCV and COLMAP export).
 
 import json
 import operator
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -50,14 +51,22 @@ def field_rays(values: np.ndarray) -> np.ndarray:
     return rays / np.linalg.norm(rays, axis=-1, keepdims=True)
 
 
-def to_tensor(image) -> Tensor:
+def to_float(image: Tensor) -> Tensor:
+    """uint8 values -> float32 in [0, 1], on the tensor's device; a float tensor is taken to be in [0, 1]."""
+    return image.float() / 255.0 if image.dtype == torch.uint8 else image.float()
+
+
+def to_batch(image) -> Tensor:
     """A path, a PIL image (any mode, converted to RGB), an (H, W, 3) uint8 array, a (3, H, W) / (B, 3, H, W)
-    tensor in [0, 1], or a list of any of these (all of one size) -> a (B, 3, H, W) float tensor in [0, 1]."""
+    tensor (uint8, or float in [0, 1]), or a list of any of these (all of one size) -> a (B, 3, H, W) tensor.
+    8-bit images stay uint8, so that they are converted (`to_float`) on the network's device."""
     if isinstance(image, (list, tuple)):
-        images = [to_tensor(im) for im in image]
+        images = [to_batch(im) for im in image]
         sizes = {tuple(im.shape[-2:]) for im in images}
         if len(sizes) > 1:
             raise ValueError(f"the images of one call must have one size, got {sorted(sizes)}")
+        if len({im.dtype for im in images}) > 1:
+            images = [to_float(im) for im in images]
         return torch.cat(images)
     if isinstance(image, (str, Path)):
         with Image.open(image) as opened:
@@ -65,13 +74,24 @@ def to_tensor(image) -> Tensor:
     if isinstance(image, Image.Image):
         if image.mode != "RGB":
             image = image.convert("RGB")
-        arr = np.asarray(image, dtype=np.uint8)
-        return torch.from_numpy(arr.copy()).permute(2, 0, 1).float()[None] / 255.0
+        return torch.from_numpy(np.array(image, dtype=np.uint8)).permute(2, 0, 1)[None]
     if not isinstance(image, Tensor):
         arr = np.array(image)
         assert arr.ndim == 3 and arr.shape[-1] == 3, f"expected an (H, W, 3) image, got {arr.shape}"
-        image = torch.from_numpy(arr).permute(2, 0, 1).float() / 255.0
+        image = torch.from_numpy(arr).permute(2, 0, 1)
+        if arr.dtype != np.uint8:
+            image = image.float() / 255.0
     return image[None] if image.ndim == 3 else image
+
+
+def to_tensor(image) -> Tensor:
+    """`to_batch` as a float tensor in [0, 1]."""
+    return to_float(to_batch(image))
+
+
+def default_dtype(device: str) -> torch.dtype:
+    """The network's precision when none is given: fp16 on CUDA, fp32 on other devices."""
+    return torch.float16 if torch.device(device).type == "cuda" else torch.float32
 
 
 def fit_rays(cam_id: str, rays: np.ndarray | Tensor, x: np.ndarray, iters: int, cxcy=None,
@@ -329,10 +349,13 @@ def build_network(config: dict, state: dict | None = None):
 
 
 class Calibrator:
-    """A calibration network with its fit: ``calibrate(images, cam_id)`` -> a `Calibration`."""
+    """A calibration network with its fit: ``calibrate(images, cam_id)`` -> a `Calibration`.
 
-    def __init__(self, net, config: dict, device: str | None = None):
+    `dtype` is the precision the network runs in (autocast; the weights stay fp32), by default `default_dtype`."""
+
+    def __init__(self, net, config: dict, device: str | None = None, dtype: torch.dtype | None = None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.dtype = default_dtype(self.device) if dtype is None else dtype
         self.net = net.eval().to(self.device)
         self.config = config
         self.arch = config["arch"]
@@ -341,17 +364,19 @@ class Calibrator:
         self._x_cache: dict = {}
 
     @classmethod
-    def from_pretrained(cls, name: str = "litecalib_vitl", device: str | None = None) -> "Calibrator":
+    def from_pretrained(cls, name: str = "litecalib_vitl", device: str | None = None,
+                        dtype: torch.dtype | None = None) -> "Calibrator":
         """A released model from the Hugging Face hub, by name (`litecalib.hub.MODELS`) or repository id."""
         from litecalib.hub import download
 
-        return cls.from_checkpoint(download(name), device)
+        return cls.from_checkpoint(download(name), device, dtype)
 
     @classmethod
-    def from_checkpoint(cls, path: str | Path, device: str | None = None) -> "Calibrator":
+    def from_checkpoint(cls, path: str | Path, device: str | None = None,
+                        dtype: torch.dtype | None = None) -> "Calibrator":
         """A released model (directory or ``.safetensors``) or a training checkpoint."""
         config, state = load_checkpoint(path)
-        return cls(build_network(config, state), config, device)
+        return cls(build_network(config, state), config, device, dtype)
 
     def _grid_pixels(self, ht: int, wt: int) -> np.ndarray:
         key = (ht, wt)
@@ -364,6 +389,12 @@ class Calibrator:
             self._x_cache[key] = np.ascontiguousarray(x)
         return self._x_cache[key]
 
+    def _autocast(self):
+        """The context the network runs in: autocast to `dtype`, or none for fp32."""
+        if self.dtype == torch.float32:
+            return nullcontext()
+        return torch.autocast(torch.device(self.device).type, dtype=self.dtype)
+
     @torch.no_grad()
     def _forward(self, image: Tensor) -> tuple[np.ndarray, int, int, tuple, tuple]:
         """One batch of images of one size -> (B, N, 3) rays, the input size, scale_xy and shift_xy."""
@@ -371,19 +402,22 @@ class Calibrator:
         if self.arch == "anycalib":
             m = self.net
             ar = max(m.AR_RANGE[0], min(h / w, m.AR_RANGE[1]))
-            im, scale_xy, shift_xy = m.set_im_size(image, m.compute_target_size(m.RESOLUTION, ar))
-            out = m.head(m.decoder(m.backbone(im)))
+            im, scale_xy, shift_xy = m.set_im_size(to_float(image), m.compute_target_size(m.RESOLUTION, ar))
+            with self._autocast():
+                out = m.head(m.decoder(m.backbone(im)))
             b, _, ht, wt = im.shape
             rays = out["rays"].permute(0, 2, 3, 1).reshape(b, ht * wt, 3).float().cpu().numpy()
             return (rays, ht, wt, tuple(float(s) for s in scale_xy.flatten()[:2]),
                     tuple(float(s) for s in shift_xy.flatten()[:2]))
         ht, wt = target_size(h, w, self.net.backbone.input_divisor)
         (top, left, crop_h, crop_w), (sx, sy) = crop_resize_plan(h, w, ht, wt)
-        batch = image[..., top : top + crop_h, left : left + crop_w]
+        batch = to_float(image[..., top : top + crop_h, left : left + crop_w])
         if (crop_h, crop_w) != (ht, wt):
             batch = F.interpolate(batch, (ht, wt), mode="bicubic", align_corners=False,
                                   antialias=sy < 1).clamp(0, 1)
-        theta = self.net(batch)["theta"].double()
+        with self._autocast():
+            theta = self.net(batch)["theta"]
+        theta = theta.double()
         if self.net.field_repr == "logmap":
             theta = geometry.field_from_logmap(theta)
         return field_rays(theta.cpu().numpy()), ht, wt, (sx, sy), (-left * sx, -top * sy)
@@ -394,7 +428,7 @@ class Calibrator:
         Returns ``rays`` (B, N, 3) unit rays (numpy) at the pixels ``x`` (N, 2) of the resized network input
         of size ``(ht, wt)``; ``(h, w)`` the original size; ``scale_xy`` / ``shift_xy`` mapping original pixels
         to input pixels (``x_in = x * scale + shift``)."""
-        image = to_tensor(images)
+        image = to_batch(images)
         h, w = image.shape[-2:]
         chunks = []
         for i in range(0, len(image), batch_size):
